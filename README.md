@@ -221,7 +221,28 @@ Global/runtime environment variables go in `.env` (not `.venv`).
 
 ```bash
 cp .env.example .env
+
+# If you edited `.env` in Windows, it may have CRLF line endings.
+# From WSL2, normalize to LF (safe to run even if already LF):
+sed -i 's/\r$//' .env
+
+# Export variables into your current WSL2 shell session:
 set -a; source .env; set +a
+```
+
+### (Windows + WSL2) Docker Desktop setup (if running docker from WSL)
+Enable WSL engine + integration in Docker Desktop:
+
+On Windows, open Docker Desktop:
+- Settings → General: ensure **Use the WSL 2 based engine** is enabled (wording may vary slightly).
+- Settings → Resources → WSL Integration:
+	- Enable integration for your distro (e.g., Ubuntu)
+	- Click **Apply & Restart**
+
+After restarting, verify from inside your WSL distro:
+```bash
+docker ps
+docker compose version
 ```
 
 ### 3) Ensure the database is populated
