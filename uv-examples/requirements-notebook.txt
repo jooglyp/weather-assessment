@@ -1,0 +1,8 @@
+# Helper file for notebook environments (optional).
+#
+# Use from the project-local venv (recommended):
+#   # Git Bash on Windows:
+#   ./.pyenv/Scripts/uv pip install -p ./.pyenv/Scripts/python.exe -r requirements-notebook.txt
+
+-e .
+ipykernel>=6.0

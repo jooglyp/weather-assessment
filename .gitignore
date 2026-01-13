@@ -2,6 +2,12 @@
 __pycache__/
 *.py[codz]
 *$py.class
+.pyenv
+prompts
+prompts/*
+data
+data/*
+.venv
 
 # C extensions
 *.so
@@ -143,6 +149,9 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+
+# Local data
+data/
 
 # Spyder project settings
 .spyderproject

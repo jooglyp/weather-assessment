@@ -1,0 +1,187 @@
+# uv-startup.txt
+#
+# Goal
+# - Use pyenv/pyenv-win for Python installs under your home directory (~)
+# - Create a project-local venv at `.pyenv` (yes, the venv is named .pyenv)
+# - Install uv from inside that venv, then use uv to install deps from pyproject.toml
+# - Make it reproducible (lockfile) and notebook-friendly (ipykernel)
+#
+# Repo: fortress-media-creator
+# Python requirement: >= 3.10 (see pyproject.toml)
+#
+
+# IMPORTANT (your layout)
+# - Your pyenv-win clone is located at: ../../.pyenv/pyenv-win
+#   (relative to this repo root)
+# - You are on Windows. `uv.exe` is invoked via `./.pyenv/Scripts/uv` in Git Bash.
+# - Do NOT use `./.pyenv/bin` in this repo.
+
+# Canonical environment (Windows)
+# - Canonical interpreter for this repo: ./.pyenv/Scripts/python.exe
+# - Verify at any time:
+#     ./.pyenv/Scripts/uv run python -c "import sys; print(sys.executable)"
+
+================================================================================
+TL;DR (Windows Git Bash / MINGW64)
+================================================================================
+
+# Always from repo root
+cd ~/VisualStudioCodeProjects/fortress-media-creator
+
+# Ensure uv targets the project environment at ./.pyenv
+export UV_PROJECT_ENVIRONMENT=.pyenv
+
+# If you ever see a .venv folder here, it was created by running uv without
+# UV_PROJECT_ENVIRONMENT set (uv defaults to .venv). Remove it to avoid confusion.
+test -f .venv/pyvenv.cfg && rm -rf .venv
+
+# Resolve + install (creates/updates uv.lock)
+./.pyenv/Scripts/uv sync
+
+# Dev dependencies are an extra and are NOT synced by default
+./.pyenv/Scripts/uv sync --extra dev
+
+# Confirm interpreter + replicate
+./.pyenv/Scripts/uv run python -c "import sys; print(sys.prefix); print(sys.executable)"
+./.pyenv/Scripts/uv run python -c "import replicate; print('replicate ok', getattr(replicate,'__version__','unknown'))"
+
+# Optional diagnostics
+./.pyenv/Scripts/uv tree --depth 1
+grep -i replicate uv.lock || echo "replicate not in uv.lock"
+
+================================================================================
+A) Windows (Git Bash / MINGW64) + repo-adjacent pyenv-win clone
+================================================================================
+
+# 0) Go to repo root
+cd ~/VisualStudioCodeProjects/fortress-media-creator
+
+# 1) Put the repo-adjacent pyenv-win clone on PATH
+export PYENV_WIN="$(pwd)/../../.pyenv/pyenv-win"
+
+# Optional: persist for future shells (Git Bash)
+# echo "export PYENV_WIN=\"$PYENV_WIN\"" >> ~/.bashrc
+
+# 2) Install + select Python (explicit binary path; no PATH dependency)
+"$PYENV_WIN/bin/pyenv" --version
+"$PYENV_WIN/bin/pyenv" install 3.12.5
+"$PYENV_WIN/bin/pyenv" local 3.12.5
+"$PYENV_WIN/bin/pyenv" global 3.12.5
+
+# Confirm resolution
+"$PYENV_WIN/shims/python" --version
+
+# 3) Create project-local venv at .pyenv (your requested command shape)
+"$PYENV_WIN/shims/python" -m venv .pyenv
+
+# 4) Install uv into that venv
+./.pyenv/Scripts/python -m pip install -U pip
+./.pyenv/Scripts/python -m pip install -U uv
+
+# 5) Tell uv to use .pyenv as the project env + install deps
+export UV_PROJECT_ENVIRONMENT=.pyenv
+
+# If you ever see a .venv folder here, it was created by running uv without
+# UV_PROJECT_ENVIRONMENT set (uv defaults to .venv). Remove it to avoid confusion.
+test -f .venv/pyvenv.cfg && rm -rf .venv
+
+# PowerShell/Command Prompt users: prefer the repo wrappers to prevent `.venv` drift
+# - PowerShell: use .\uv.cmd sync (works even if .ps1 execution is disabled)
+# - cmd.exe:    uv.cmd sync
+# - Optional: uv.ps1 (may require `Set-ExecutionPolicy -Scope Process Bypass`)
+./.pyenv/Scripts/uv sync
+
+# Dev dependencies live in the `dev` extra and are not synced by default.
+./.pyenv/Scripts/uv sync --extra dev
+
+# Quick sanity check
+./.pyenv/Scripts/uv run python -c "import sys; print(sys.prefix); print(sys.executable)"
+./.pyenv/Scripts/uv run python -c "import replicate; print('replicate ok', getattr(replicate,'__version__','unknown'))"
+
+# If you renamed the project distribution (e.g. from some-client to text-to-video-client)
+# and want to ensure the environment reflects the new name:
+
+# 0) Always from repo root
+cd ~/VisualStudioCodeProjects/fortress-media-creator
+
+# 1) Make uv target the intended project env (your repo uses .pyenv)
+export UV_PROJECT_ENVIRONMENT=.pyenv
+
+# 2) Remove the old distribution (ignore errors if it’s already gone)
+./.pyenv/Scripts/uv pip uninstall -p ./.pyenv/Scripts/python.exe some-client || true
+
+# 3) Sync + reinstall editable project under the new name
+./.pyenv/Scripts/uv sync --extra dev
+
+# 4) Verify the new name is what pip sees
+./.pyenv/Scripts/uv pip show -p ./.pyenv/Scripts/python.exe text-to-video-client
+
+# 5) Verify replicate now shows the new Required-by
+./.pyenv/Scripts/uv pip show -p ./.pyenv/Scripts/python.exe replicate | grep -i "Required-by"
+
+# Notebook support
+./.pyenv/Scripts/uv pip install -p ./.pyenv/Scripts/python.exe ipykernel
+./.pyenv/Scripts/uv run python -m ipykernel install --user --name fortress-media-creator --display-name "fortress-media-creator"
+
+# (Session env vars)
+export KIE_API_KEY="your_real_kie_api_key_here"
+export REPLICATE_API_TOKEN="your_real_replicate_token_here"
+
+# Smoke test (Replicate, two-step)
+./.pyenv/Scripts/uv run python examples/run_replicate_text_to_video.py
+
+# Kie demo (requires KIE_API_KEY)
+./.pyenv/Scripts/uv run python examples/run_kie_demo.py --image-path examples/assets/welder.jpg
+
+
+================================================================================
+Troubleshooting (replicate missing)
+================================================================================
+
+# Troubleshooting: `uv pip` is using global pyenv-win
+# Symptom:
+# - `uv pip ...` reports it is using `C:\Users\<you>\.pyenv\pyenv-win\versions\...`
+# Fix:
+# - Re-run with an explicit project interpreter:
+#     ./.pyenv/Scripts/uv pip show -p ./.pyenv/Scripts/python.exe replicate
+# - Or activate the project venv before running bare `python`/`pip` commands:
+#     source ./.pyenv/Scripts/activate
+#     python -c "import sys; print(sys.executable)"
+
+# 1) Confirm correct interpreter (should contain .pyenv)
+./.pyenv/Scripts/uv run python -c "import sys; print(sys.prefix); print(sys.executable)"
+
+# 2) Confirm replicate is in uv.lock
+grep -i replicate uv.lock || echo "replicate not in uv.lock"
+
+# 3) Re-sync (uv sync creates/updates uv.lock)
+./.pyenv/Scripts/uv sync
+
+# 4) Force refresh of replicate (no pyproject changes)
+./.pyenv/Scripts/uv sync --reinstall --refresh-package replicate
+
+# 5) If you suspect config overrides, run sync with config disabled
+./.pyenv/Scripts/uv --no-config sync
+
+
+================================================================================
+D) Notes / dependency sources for this repo
+================================================================================
+
+# Direct runtime dependencies (from pyproject.toml + notebook usage):
+# - requests
+# - replicate
+# - marimo
+# - (notebook kernel) ipykernel  (recommended when running .ipynb)
+#
+# The notebook notebooks/replicate_demo.ipynb imports:
+# - replicate_market_client.replicate_workflows.ReplicatePromptConnector
+# and that module pulls in requests/replicate through the client code.
+#
+# Locking / reproducibility:
+# - `uv sync` will create/update `uv.lock`.
+# - Commit uv.lock if you want teammates/CI to get the same resolved versions.
+
+# Why the env is named `.pyenv`:
+# - This is your requested project-local venv name.
+# - It is unrelated to the pyenv root folder at ../../.pyenv.
