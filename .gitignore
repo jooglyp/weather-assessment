@@ -5,6 +5,8 @@ __pycache__/
 .pyenv
 prompts
 prompts/*
+data
+data/*
 .venv
 
 # C extensions
@@ -149,7 +151,7 @@ env.bak/
 venv.bak/
 
 # Local data
-wx_data/
+data/
 
 # Spyder project settings
 .spyderproject

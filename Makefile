@@ -1,29 +1,28 @@
 .PHONY: help venv install format lint typecheck test db-up db-down migrate api ingest compute-stats
 
-PYTHON ?= python
+UV ?= uv
 
 help:
 	@echo "Targets: venv install format lint typecheck test db-up db-down migrate api ingest compute-stats"
 
 venv:
-	$(PYTHON) -m venv .venv
+	$(UV) venv .venv
 
 install:
-	$(PYTHON) -m pip install -U pip
-	$(PYTHON) -m pip install -e ".[dev]"
+	$(UV) sync --extra dev
 
 format:
-	$(PYTHON) -m black .
-	$(PYTHON) -m ruff format .
+	$(UV) run black .
+	$(UV) run ruff format .
 
 lint:
-	$(PYTHON) -m ruff check .
+	$(UV) run ruff check .
 
 typecheck:
-	pyright
+	$(UV) run pyright
 
 test:
-	$(PYTHON) -m pytest
+	$(UV) run pytest
 
 db-up:
 	docker compose up -d db
@@ -32,13 +31,13 @@ db-down:
 	docker compose down
 
 migrate:
-	alembic upgrade head
+	$(UV) run alembic upgrade head
 
 api:
-	wx api
+	$(UV) run wx api
 
 ingest:
-	wx ingest --data-dir ./wx_data
+	$(UV) run wx ingest --data-dir ./data/wx_data
 
 compute-stats:
-	wx compute-stats
+	$(UV) run wx compute-stats

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 : "${WX_DB_URL:?WX_DB_URL must be set}"
-DATA_DIR=${DATA_DIR:-./wx_data}
+DATA_DIR=${DATA_DIR:-./data/wx_data}
 
 if [[ ! -d "$DATA_DIR" ]]; then
   echo "DATA_DIR does not exist: $DATA_DIR" >&2

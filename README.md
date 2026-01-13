@@ -6,9 +6,14 @@ Production-quality Python distribution that ingests Corteva-style weather statio
 - Windows + WSL2
 - Docker Desktop with `docker compose`
 - Python 3.11+
+- `uv` (Astral) for environment + dependency management
+
+## Quick note: `.venv` vs `.env`
+- `.venv/` is the local Python virtual environment (packages live here).
+- `.env` is for environment variables (DB URL, ports, credentials). It is loaded by Docker Compose and can be exported into your shell for CLI/Alembic.
 
 ## Data format (input)
-- Directory: `wx_data/` (you provide)
+- Directory: `data/wx_data/` (you provide)
 - One `*.txt` file per station (`USC0010.txt` ⇒ `station_id=USC0010`)
 - Rows: tab (or whitespace) separated columns:
 	- `date` (YYYYMMDD)
@@ -23,11 +28,42 @@ Unit conversions:
 
 ## Local setup (WSL2-first)
 
+### 0) Install `uv` and create the project environment
+
+This repo uses `uv` to create and manage the project virtual environment at `.venv/` and to install all dependencies from `pyproject.toml`.
+
+WSL2 install:
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Windows install options:
+- `winget install --id Astral.uv -e`
+- or follow https://docs.astral.sh/uv/
+
+Create/update the local venv and install dependencies:
+```bash
+# explicitly create `.venv/` (safe to run repeatedly)
+uv venv .venv
+
+# installs runtime deps into `.venv/`
+uv sync
+
+# install dev tools (pytest, ruff, black, pyright, etc.)
+uv sync --extra dev
+```
+
+Run commands via `uv run` (no manual activation needed):
+```bash
+uv run python -c "import sys; print(sys.executable)"
+```
+
 ### 1) Start Postgres via Docker Compose
 ```bash
 cp .env.example .env
 
-# load env vars into your WSL shell
+# Docker Compose auto-loads .env in this directory.
+# For commands that read environment variables (Alembic/CLI), export it in your shell:
 set -a; source .env; set +a
 
 docker compose up -d db
@@ -39,41 +75,35 @@ Confirm Postgres is healthy:
 docker compose logs -f db
 ```
 
-### 2) Create a virtualenv and install
-```bash
-python -m venv .venv
-source .venv/bin/activate
-
-python -m pip install -U pip
-python -m pip install -e ".[dev]"
-```
+### 2) (Already done) Dependencies via `uv`
+If you ran `uv sync` above, you’re ready to go.
 
 ### 3) Run migrations
 Alembic reads `WX_DB_URL`.
 ```bash
 set -a; source .env; set +a
-alembic upgrade head
+uv run alembic upgrade head
 ```
 
 ### 4) Ingest weather files (idempotent)
 ```bash
 set -a; source .env; set +a
-wx ingest --data-dir ./wx_data
+uv run wx ingest --data-dir ./data/wx_data
 
 # safe to re-run; duplicates are not created
-wx ingest --data-dir ./wx_data
+uv run wx ingest --data-dir ./data/wx_data
 ```
 
 ### 5) Compute yearly stats (idempotent upsert)
 ```bash
 set -a; source .env; set +a
-wx compute-stats
+uv run wx compute-stats
 ```
 
 ### 6) Run the API
 ```bash
 set -a; source .env; set +a
-wx api --reload
+uv run wx api --reload
 ```
 
 - Swagger/OpenAPI UI: `http://localhost:8000/docs`
@@ -100,14 +130,14 @@ curl "http://localhost:8000/api/weather/stats?station_id=USC0010&year_from=1985&
 ```
 
 ## CLI
-- `wx ingest --data-dir ./wx_data [--db-url ...] [--log-level ...] [--batch-size ...]`
+- `wx ingest --data-dir ./data/wx_data [--db-url ...] [--log-level ...] [--batch-size ...]`
 - `wx compute-stats [--db-url ...] [--log-level ...]`
 - `wx api [--db-url ...] [--log-level ...] [--host ...] [--port ...] [--reload]`
 
 You can also run via module:
 ```bash
-python -m wx_service --help
-python -m wx_service api
+uv run python -m wx_service --help
+uv run python -m wx_service api
 ```
 
 ## Tests
@@ -121,7 +151,7 @@ Integration test (Postgres via compose):
 ```bash
 set -a; source .env; set +a
 docker compose up -d db
-pytest -m integration
+uv run pytest -m integration
 ```
 
 ## Quality tooling
@@ -158,7 +188,7 @@ scripts/smoke/test_ingest_idempotent.sh
 - API port conflict (8000):
 	- Run `wx api --port 8001`.
 
-## Definition of Done (checklist)
+## Key Completed Features
 - [ ] `docker compose up -d db` works on WSL2
 - [ ] `alembic upgrade head` applies cleanly on a fresh DB
 - [ ] Ingestion is idempotent (`wx ingest` twice ⇒ same DB row count)
@@ -168,3 +198,63 @@ scripts/smoke/test_ingest_idempotent.sh
 - [ ] Swagger/OpenAPI available at `/docs`
 - [ ] `make test` passes (unit tests)
 - [ ] `make lint` / `make typecheck` run cleanly
+
+---
+
+## Manual Calculations Notebook
+
+This repo includes a marimo notebook that can be set up independently to:
+- Call the running API endpoints (`/api/weather` and `/api/weather/stats`)
+- Compute the same station-year statistics directly from the database using raw SQL
+- Compare API results vs manual SQL results
+
+Notebook file: `notebooks/manual_calculations.py`
+
+### 1) Install notebook dependencies (via `uv`)
+Marimo is provided as an optional dependency extra.
+```bash
+uv sync --extra notebook
+```
+
+### 2) Ensure your environment variables are set (`.env`)
+Global/runtime environment variables go in `.env` (not `.venv`).
+
+```bash
+cp .env.example .env
+set -a; source .env; set +a
+```
+
+### 3) Ensure the database is populated
+```bash
+docker compose up -d db
+uv run alembic upgrade head
+uv run wx ingest --data-dir ./data/wx_data
+uv run wx compute-stats
+```
+
+### 4) Start the API (so the notebook can call endpoints)
+```bash
+uv run wx api --reload
+```
+
+### 5) Run the marimo notebook
+```bash
+uv run marimo edit notebooks/manual_calculations.py
+```
+
+The notebook computes, for every year and station:
+- Average maximum temperature (°C)
+- Average minimum temperature (°C)
+- Total accumulated precipitation (cm)
+
+Missing values are ignored in the aggregates.
+
+### Schema + variable naming (used by the notebook)
+- `weather_observation.obs_date` is a SQL `date` (ingested from YYYYMMDD)
+- `weather_observation.max_temp_c` / `min_temp_c` are in °C (`raw_tenths_c / 10.0`)
+- `weather_observation.precip_mm` is in mm (`raw_tenths_mm / 10.0`)
+- Manual precip conversion: `total_precip_cm = sum(precip_mm) / 10.0`
+
+### Notes on correctness
+- The stats logic is implemented in SQL in the service layer and uses SQL aggregates (`AVG`, `SUM`) which ignore NULLs by default.
+- The notebook queries the *same database* as the API via `WX_DB_URL`; if you see mismatches, the notebook output includes hints (e.g., run `wx compute-stats`, verify `WX_DB_URL`).

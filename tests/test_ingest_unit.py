@@ -10,7 +10,7 @@ from wx_service.ingest.service import ingest_directory
 
 
 def test_ingest_is_idempotent(tmp_path: Path, db_session: Session):
-    data_dir = tmp_path / "wx_data"
+    data_dir = tmp_path / "data" / "wx_data"
     data_dir.mkdir()
 
     station_file = data_dir / "USC0010.txt"
