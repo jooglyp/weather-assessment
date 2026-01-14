@@ -1,0 +1,36 @@
+
+## Troubleshooting
+
+- WSL2 + Docker Desktop context:
+  - Ensure Docker Desktop is running.
+  - From WSL2, `docker ps` should work.
+
+- DB connection errors:
+  - Verify Postgres health: `docker compose ps` and `docker compose logs db`
+  - If port conflict on 5432, change `POSTGRES_PORT` in `.env`.
+
+- API port conflict (8000):
+  - Change `WX_API_PORT` in `.env` (e.g. `8001`) and re-run `docker compose up -d`.
+
+- `password authentication failed for user "wx"`:
+  - Changing `POSTGRES_*` after the Postgres volume is created does not change existing DB credentials.
+  - Reset local DB data (destructive): `make compose-reset` then `make compose-up`.
+  - Or change the password inside the container: `docker compose exec -T db psql -U wx -d wx -c "ALTER USER wx WITH PASSWORD 'wx';"`
+
+- `uv` cannot see env vars:
+  - Use `uv run --env-file .env ...` or set `UV_ENV_FILE=.env`.
+
+- WSL2 networking confusion:
+  - Service-to-service traffic is always via Docker DNS (`db` hostname inside Compose).
+  - For validation from WSL, prefer `docker compose exec ...` checks over `curl localhost:...` when in doubt.
+
+- Ingest appears to hang / no rows visible:
+   - `docker compose run --rm ingest` runs as a one-off container; `docker compose logs -f ingest` may show nothing.
+   - Find and tail the one-off container logs:
+      - `docker ps --format 'table {{.ID}}\t{{.Names}}\t{{.Status}}' | grep ingest-run`
+      - `docker logs -f <container_id>`
+   - Confirm rows are being committed while ingest runs:
+      - `docker compose exec -T db psql -U wx -d wx -c "select count(*) from weather_observation;"`
+      - `docker compose exec -T db psql -U wx -d wx -c "select pid, state, wait_event_type, wait_event, left(query,120) as query from pg_stat_activity where datname='wx' order by pid;"`
+   - Debug mode (keeps a stable container name):
+      - `make ingest-debug` then `make ingest-debug-logs`

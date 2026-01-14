@@ -27,7 +27,7 @@ services:
       - .env
     environment:
       # Force in-compose connectivity via docker network, not host localhost.
-      WX_DB_URL: postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}
+      WX_DB_URL: ${WX_DB_URL_DOCKER:-postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}}
       WX_API_HOST: 0.0.0.0
       WX_API_PORT: 8000
     ports:
@@ -48,7 +48,7 @@ services:
     env_file:
       - .env
     environment:
-      WX_DB_URL: postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}
+      WX_DB_URL: ${WX_DB_URL_DOCKER:-postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}}
     depends_on:
       db:
         condition: service_healthy
@@ -61,7 +61,7 @@ services:
     env_file:
       - .env
     environment:
-      WX_DB_URL: postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}
+      WX_DB_URL: ${WX_DB_URL_DOCKER:-postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}}
       WX_DATA_DIR: /data/wx_data
     volumes:
       - ./data:/data:ro
@@ -77,11 +77,54 @@ services:
     env_file:
       - .env
     environment:
-      WX_DB_URL: postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}
+      WX_DB_URL: ${WX_DB_URL_DOCKER:-postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}}
     depends_on:
       db:
         condition: service_healthy
     command: ["bash", "-lc", "scripts/dev/wait_for_db.sh && uv run wx compute-stats"]
 
+  diag:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      WX_DB_URL: ${WX_DB_URL_DOCKER:-postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["bash", "-lc", "scripts/dev/wait_for_db.sh && uv run wx diag db --compact"]
+
+  notebook:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        UV_EXTRAS: notebook
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      WX_DB_URL: ${WX_DB_URL_DOCKER:-postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}}
+      WX_API_BASE_URL: http://api:8000
+    ports:
+      - "${WX_NOTEBOOK_PORT:-2718}:2718"
+    volumes:
+      - ./:/app
+      - wx_app_venv:/app/.venv
+      - wx_uv_cache:/root/.cache/uv
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      [
+        "bash",
+        "-lc",
+        "uv run marimo edit notebooks/manual_calculations.py --host 0.0.0.0 --port 2718 2>&1 | sed -u -E 's#http://0\\.0\\.0\\.0:#http://localhost:#g; s#http://172\\.[0-9.]+:#http://localhost:#g'",
+      ]
+
 volumes:
   wx_postgres_data:
+  wx_app_venv:
+  wx_uv_cache:

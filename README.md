@@ -91,18 +91,19 @@ Compose and `uv` do not automatically share environment state:
 - Docker Compose loads `.env` for service config.
 - Host `uv` commands must use `uv run --env-file .env ...` (or set `UV_ENV_FILE=.env`).
 
-### 2) Start services (DB + API) in Docker Compose
+### 2) Start the database in Docker Compose
 ```bash
-docker compose up -d db api
+docker compose up -d db
 docker compose ps
 ```
 
 If you are starting from a clean reset (`docker compose down -v`), run the full workflow in this exact order:
 ```bash
-docker compose up -d db api
+docker compose up -d db
 docker compose run --rm migrate
 docker compose run --rm ingest
 docker compose run --rm compute-stats
+docker compose up -d api
 ```
 
 If you see `password authentication failed for user "wx"` when running migrations, it usually means one of these is true:
@@ -113,22 +114,25 @@ Helpful checks:
 ```bash
 docker compose ps
 docker compose port db 5432
+docker compose run --rm diag
 docker compose logs --tail 200 db
 ```
 
 Fix option A (recommended for local dev): reset the Compose database volume (DESTROYS local DB data):
 ```bash
-docker compose down -v
-docker compose up -d db
+make db-reset
 ```
 
 Fix option B: reset the password inside the container (keeps data):
 ```bash
-# Example values from .env.example
-docker compose exec -T db psql -U wx -d wx -c "ALTER USER wx WITH PASSWORD 'wx';"
+make db-fix-creds
 ```
 
 If port `5432` is already taken on the host machine, change `POSTGRES_PORT` in `.env` (e.g. `5433`).
+
+If running host tooling (like marimo locally in WSL), the DB URL must use the published port:
+- host/WSL: `WX_DB_URL_HOST=...@localhost:${POSTGRES_PORT}/...`
+- in Compose: `WX_DB_URL_DOCKER=...@db:5432/...`
 
 ### 3) Run migrations (one-off container job)
 
@@ -141,6 +145,16 @@ docker compose run --rm migrate
 ### 4) Ingest weather files (one-off container job, idempotent)
 ```bash
 docker compose run --rm ingest
+```
+
+While ingest is running, you can watch DB progress from another terminal by checking the row count:
+```bash
+watch -n 2 "docker compose exec -T db psql -U wx -d wx -c 'select count(*) from weather_observation;'"
+```
+
+If `watch` is not available:
+```bash
+while true; do docker compose exec -T db psql -U wx -d wx -c "select count(*) from weather_observation;"; sleep 2; done
 ```
 
 Re-run `docker compose run --rm ingest` to confirm idempotency.
@@ -220,42 +234,6 @@ scripts/smoke/test_stats_query.sh
 WX_DB_URL=unused scripts/smoke/test_ingest_idempotent.sh
 ```
 
-## Troubleshooting
-
-- WSL2 + Docker Desktop context:
-	- Ensure Docker Desktop is running.
-	- From WSL2, `docker ps` should work.
-
-- DB connection errors:
-	- Verify Postgres health: `docker compose ps` and `docker compose logs db`
-	- If port conflict on 5432, change `POSTGRES_PORT` in `.env`.
-
-- API port conflict (8000):
-	- Change `WX_API_PORT` in `.env` (e.g. `8001`) and re-run `docker compose up -d`.
-
-- `password authentication failed for user "wx"`:
-	- Changing `POSTGRES_*` after the Postgres volume is created does not change existing DB credentials.
-	- Reset local DB data (destructive): `make compose-reset` then `make compose-up`.
-	- Or change the password inside the container: `docker compose exec -T db psql -U wx -d wx -c "ALTER USER wx WITH PASSWORD 'wx';"`
-
-- `uv` cannot see env vars:
-	- Use `uv run --env-file .env ...` or set `UV_ENV_FILE=.env`.
-
-- WSL2 networking confusion:
-	- Service-to-service traffic is always via Docker DNS (`db` hostname inside Compose).
-	- For validation from WSL, prefer `docker compose exec ...` checks over `curl localhost:...` when in doubt.
-
-- Ingest appears to hang / no rows visible:
-   - `docker compose run --rm ingest` runs as a one-off container; `docker compose logs -f ingest` may show nothing.
-   - Find and tail the one-off container logs:
-      - `docker ps --format 'table {{.ID}}\t{{.Names}}\t{{.Status}}' | grep ingest-run`
-      - `docker logs -f <container_id>`
-   - Confirm rows are being committed while ingest runs:
-      - `docker compose exec -T db psql -U wx -d wx -c "select count(*) from weather_observation;"`
-      - `docker compose exec -T db psql -U wx -d wx -c "select pid, state, wait_event_type, wait_event, left(query,120) as query from pg_stat_activity where datname='wx' order by pid;"`
-   - Debug mode (keeps a stable container name):
-      - `make ingest-debug` then `make ingest-debug-logs`
-
 ### CRLF Line Endings (WSL2/Windows)
 
 **Symptom:** `env: 'bash\r': No such file or directory` when running `docker compose run --rm migrate` (or other job containers).
@@ -312,32 +290,67 @@ This repo includes a marimo notebook that can be set up independently to:
 
 Notebook file: `notebooks/manual_calculations.py`
 
-### 1) Install notebook dependencies (via `uv`)
-Marimo is provided as an optional dependency extra.
-```bash
-uv sync --extra notebook
-```
+### Recommended: run marimo inside Docker Compose (no WSL localhost ambiguity)
 
-### 2) Ensure environment variables are set (`.env`)
-Global/runtime environment variables go in `.env` (not `.venv`).
+This repo includes a containerized notebook service that runs marimo *inside* the Compose network.
+That means the notebook connects to Postgres via `db:5432` (Compose DNS), not `localhost`.
 
+1) Configure environment
 ```bash
 cp .env.example .env
 
 # If you edited `.env` in Windows, it may have CRLF line endings.
-# From WSL2, normalize to LF (safe to run even if already LF):
 sed -i 's/\r$//' .env
 ```
 
-### 3) Ensure the database is populated
+2) Start the DB and populate it
 ```bash
-docker compose up -d db api
+docker compose up -d db
 docker compose run --rm migrate
 docker compose run --rm ingest
 docker compose run --rm compute-stats
 ```
 
-### 4) Run the marimo notebook
+3) Start the notebook UI (published on `http://localhost:${WX_NOTEBOOK_PORT:-2718}`)
+```bash
+docker compose up notebook
+
+# URL should look like:
+http://localhost:2718?access_token=q6bECzKvjc6ASYZYQX5DAA
+```
+
+Marimo might print a URL that uses `0.0.0.0` (bind address) and an internal container IP; neither is directly usable from the browser.
+Use the same URL but replace the host with `localhost`.
+
+To print the correct URL from another terminal:
+```bash
+docker compose logs --no-log-prefix notebook \
+   | sed -nE 's#.*(http://0\.0\.0\.0:2718\?access_token=[^[:space:]]+).*#\1#p' \
+   | tail -n 1 \
+   | sed 's#http://0\.0\.0\.0:#http://localhost:#'
+```
+
+The first “Connection diagnostics” cell prints a DB fingerprint so it’s obvious which Postgres instance is in use.
+
+# ----------------------------------------- #
+
+### Fallback: run marimo locally in WSL (requires host DB URL + proof)
+
+This path runs marimo as a local WSL process via `uv`, so it must reach the Compose DB over the published port.
+Before opening marimo, run the smoke test to prove `WX_DB_URL` targets the Compose DB.
+
+1) Install notebook deps
+```bash
+uv sync --extra notebook
+```
+
+2) Verify host connectivity (fail fast)
+```bash
+docker compose up -d db
+make smoke-db
+```
+
+3) Run marimo locally with deterministic dotenv loading
 ```bash
 uv run --env-file .env marimo edit notebooks/manual_calculations.py
 ```

@@ -6,6 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+ARG UV_EXTRAS=""
+
 RUN apt-get update \
   && apt-get install -y --no-install-recommends bash ca-certificates \
   && rm -rf /var/lib/apt/lists/*
@@ -14,7 +16,11 @@ RUN python -m pip install --no-cache-dir uv
 
 # Install dependencies first (better layer caching)
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN if [ -n "$UV_EXTRAS" ]; then \
+      uv sync --frozen --no-dev --no-install-project --extra "$UV_EXTRAS"; \
+    else \
+      uv sync --frozen --no-dev --no-install-project; \
+    fi
 
 # Copy source and install the project
 COPY LICENSE ./LICENSE
@@ -23,7 +29,11 @@ COPY alembic ./alembic
 COPY alembic.ini ./alembic.ini
 COPY src ./src
 COPY scripts ./scripts
-RUN uv sync --frozen --no-dev
+RUN if [ -n "$UV_EXTRAS" ]; then \
+      uv sync --frozen --no-dev --extra "$UV_EXTRAS"; \
+    else \
+      uv sync --frozen --no-dev; \
+    fi
 
 EXPOSE 8000
 
