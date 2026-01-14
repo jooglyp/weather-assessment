@@ -12,6 +12,14 @@ Production-quality Python distribution that ingests Corteva-style weather statio
 - `.venv/` is the local Python virtual environment (packages live here).
 - `.env` is the single runtime configuration source. Docker Compose services and one-off jobs load it via `env_file: .env`.
 
+## Database + data model (assignment requirement)
+
+Database chosen for this exercise: **Postgres** (via Docker Compose `db`).
+
+Data model definition is provided in two equivalent forms:
+- **ORM (SQLAlchemy)**: `WeatherObservation` and `WeatherYearlyStats` are defined in `src/wx_service/db/models.py`.
+- **Schema migration (Alembic / DDL-equivalent)**: the initial schema is defined in `alembic/versions/20260112_0001_initial.py`.
+
 ## Data format (input)
 - Directory: `data/wx_data/` (you provide)
 - One `*.txt` file per station (`USC0010.txt` ⇒ `station_id=USC0010`)

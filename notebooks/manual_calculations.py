@@ -84,6 +84,23 @@ def _(api_base_url, engine, mo, wx_db_url_masked):
 
 @app.cell
 def _(mo):
+    """Explicitly map the exercise requirement to the repo artifacts."""
+
+    view = mo.md(
+        r"""
+## Assignment: database choice + data model
+
+- Database used for this exercise: **Postgres** (Docker Compose `db`)
+- ORM model definition (SQLAlchemy): `src/wx_service/db/models.py`
+- Schema / DDL-equivalent definition (Alembic migration): `alembic/versions/20260112_0001_initial.py`
+"""
+    )
+    mo.output.replace(view)
+    return
+
+
+@app.cell
+def _(mo):
     mo.md(r"""
     # Manual calculations notebook
 
