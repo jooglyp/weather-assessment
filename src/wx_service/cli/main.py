@@ -32,6 +32,11 @@ def ingest(
     db_url: str | None = typer.Option(None, "--db-url"),
     log_level: str | None = typer.Option(None, "--log-level"),
     batch_size: int = typer.Option(5000, "--batch-size", min=1),
+    max_files: int | None = typer.Option(None, "--max-files", min=1),
+    max_rows_per_file: int | None = typer.Option(None, "--max-rows-per-file", min=1),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    progress_every_rows: int = typer.Option(50_000, "--progress-every-rows", min=1),
+    heartbeat_s: float = typer.Option(15.0, "--heartbeat-s", min=0.0),
 ) -> None:
     s = _settings(db_url, log_level)
     configure_logging(s.log_level)
@@ -40,8 +45,16 @@ def ingest(
     factory = create_session_factory(engine)
 
     with factory() as session:
-        ingest_directory(session=session, data_dir=data_dir, batch_size=batch_size)
-        session.commit()
+        ingest_directory(
+            session=session,
+            data_dir=data_dir,
+            batch_size=batch_size,
+            max_files=max_files,
+            max_rows_per_file=max_rows_per_file,
+            dry_run=dry_run,
+            progress_every_rows=progress_every_rows,
+            heartbeat_s=heartbeat_s,
+        )
 
 
 @app.command("compute-stats")

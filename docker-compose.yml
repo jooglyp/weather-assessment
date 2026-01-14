@@ -1,8 +1,9 @@
 services:
   db:
     image: postgres:15.6
-    container_name: wx-db
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-wx}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wx}
@@ -16,6 +17,71 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Force in-compose connectivity via docker network, not host localhost.
+      WX_DB_URL: postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}
+      WX_API_HOST: 0.0.0.0
+      WX_API_PORT: 8000
+    ports:
+      - "${WX_API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2).read()\"" ]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      WX_DB_URL: postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["bash", "-lc", "scripts/dev/wait_for_db.sh && uv run alembic upgrade head"]
+
+  ingest:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      WX_DB_URL: postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}
+      WX_DATA_DIR: /data/wx_data
+    volumes:
+      - ./data:/data:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["bash", "-lc", "scripts/dev/wait_for_db.sh && uv run wx ingest --data-dir ${WX_DATA_DIR:-/data/wx_data}"]
+
+  compute-stats:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      WX_DB_URL: postgresql+psycopg://${POSTGRES_USER:-wx}:${POSTGRES_PASSWORD:-wx}@db:5432/${POSTGRES_DB:-wx}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["bash", "-lc", "scripts/dev/wait_for_db.sh && uv run wx compute-stats"]
 
 volumes:
   wx_postgres_data:

@@ -18,11 +18,10 @@ def _():
 
     To run (from repo root):
       uv sync --extra notebook
-      set -a; source .env; set +a   # (WSL)
-      uv run marimo edit notebooks/manual_calculations.py
+            uv run --env-file .env marimo edit notebooks/manual_calculations.py
 
     The API must be running for endpoint comparisons:
-      uv run wx api --reload
+            docker compose up -d api
     """
 
     wx_db_url = os.environ.get("WX_DB_URL")
@@ -30,7 +29,7 @@ def _():
 
     if not wx_db_url:
         raise RuntimeError(
-            "WX_DB_URL is not set. Create .env from .env.example and export it into your shell."
+            "WX_DB_URL is not set. Create .env from .env.example and run this notebook via: uv run --env-file .env ..."
         )
 
     engine = create_engine(wx_db_url, pool_pre_ping=True)

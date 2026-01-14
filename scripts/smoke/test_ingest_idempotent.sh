@@ -15,10 +15,10 @@ count_rows() {
 
 before=$(count_rows || echo "0")
 
-wx ingest --data-dir "$DATA_DIR" >/dev/null
+DATA_DIR="$DATA_DIR" docker compose run --rm ingest >/dev/null
 mid=$(count_rows)
 
-wx ingest --data-dir "$DATA_DIR" >/dev/null
+DATA_DIR="$DATA_DIR" docker compose run --rm ingest >/dev/null
 after=$(count_rows)
 
 if [[ "$mid" != "$after" ]]; then

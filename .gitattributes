@@ -1,0 +1,45 @@
+# Enforce LF line endings for files that must run in Linux containers
+# This prevents CRLF issues when editing on Windows and running in WSL2/Docker
+
+# Shell scripts (critical - shebangs fail with CRLF)
+*.sh text eol=lf
+
+# Docker and compose files
+Dockerfile* text eol=lf
+docker-compose*.yml text eol=lf
+docker-compose*.yaml text eol=lf
+
+# Python and config files (best practice for cross-platform consistency)
+*.py text eol=lf
+*.toml text eol=lf
+*.ini text eol=lf
+*.cfg text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.env text eol=lf
+.env.* text eol=lf
+
+# Makefiles (tabs + LF required)
+Makefile text eol=lf
+*.mk text eol=lf
+
+# Keep Windows scripts as CRLF (if any)
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.tar binary
+*.gz binary
+*.db binary
+*.sqlite binary

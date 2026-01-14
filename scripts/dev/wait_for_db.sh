@@ -3,7 +3,7 @@ set -euo pipefail
 
 : "${WX_DB_URL:?WX_DB_URL must be set}"
 
-python - <<'PY'
+uv run python - <<'PY'
 import os
 import sys
 import time
