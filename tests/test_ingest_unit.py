@@ -20,12 +20,12 @@ def test_ingest_is_idempotent(tmp_path: Path, db_session: Session):
     )
 
     r1 = ingest_directory(session=db_session, data_dir=data_dir, batch_size=100)
-    db_session.commit()
+    assert not db_session.in_transaction()
 
     count1 = db_session.execute(select(func.count()).select_from(WeatherObservation)).scalar_one()
 
     r2 = ingest_directory(session=db_session, data_dir=data_dir, batch_size=100)
-    db_session.commit()
+    assert not db_session.in_transaction()
 
     count2 = db_session.execute(select(func.count()).select_from(WeatherObservation)).scalar_one()
 

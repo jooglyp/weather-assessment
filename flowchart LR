@@ -1,0 +1,103 @@
+flowchart LR
+
+%% =========================
+%% Subgraphs (required)
+%% =========================
+
+subgraph WIN["Windows Host"]
+Browser["Browser (Windows)"]
+end
+
+subgraph WSL["WSL2"]
+Terminal["Developer terminal (WSL2)\n(docker compose / make)"]
+LocalMarimo["local marimo (uv)\n(optional fallback)"]
+end
+
+subgraph DCN["Docker Compose Network"]
+db["db (Postgres 15.6)"]
+api["api (FastAPI)"]
+notebook["notebook (marimo)"]
+
+migrate["migrate (alembic job)"]
+ingest["ingest (ingest job)"]
+computestats["compute-stats (stats job)"]
+diag["diag (db identity job)"]
+end
+
+subgraph DATA["Data"]
+wxdata["./data/wx_data\n(bind mount, read-only)"]
+pgvol["wx_postgres_data\n(persistent volume)"]
+obs["weather_observation\n(table)"]
+stats["weather_yearly_stats\n(table)"]
+end
+
+%% =========================
+%% Host access (published ports)
+%% =========================
+
+Browser -->|"HTTP :${WX_API_PORT:-8000} /docs"| api
+Browser -->|"HTTP :${WX_NOTEBOOK_PORT:-2718} UI"| notebook
+
+%% =========================
+%% WSL operator flows
+%% =========================
+
+Terminal -->|"docker compose up -d"| db
+Terminal -->|"docker compose up -d"| api
+Terminal -->|"docker compose up"| notebook
+Terminal -->|"docker compose run --rm"| migrate
+Terminal -->|"docker compose run --rm"| ingest
+Terminal -->|"docker compose run --rm"| computestats
+Terminal -->|"docker compose run --rm"| diag
+
+%% =========================
+%% In-compose network (service-to-service)
+%% =========================
+
+api -->|"Postgres :5432\n(WX_DB_URL_DOCKER: db:5432)"| db
+notebook -->|"Postgres :5432\n(manual SQL aggregates)"| db
+notebook -->|"HTTP :8000\n(WX_API_BASE_URL: http://api:8000)\n(compare
+ /api/weather/stats)"| api
+
+migrate -->|"Postgres :5432\n(alembic upgrade head)"| db
+ingest -->|"Postgres :5432\n(INSERT observations)"| db
+computestats -->|"Postgres :5432\n(READ obs, UPSERT stats)"| db
+diag -->|"Postgres :5432\n(get DB identity JSON)"| db
+
+%% =========================
+%% Data flow
+%% =========================
+
+db -->|"stores data\n/var/lib/postgresql/data"| pgvol
+
+ingest -->|"reads /data/wx_data"| wxdata
+
+db -->|"contains"| obs
+db -->|"contains"| stats
+
+ingest -->|"writes"| obs
+computestats -->|"reads"| obs
+computestats -->|"writes"| stats
+api -->|"queries (paged)\n/api/weather"| obs
+api -->|"queries (paged)\n/api/weather/stats"| stats
+notebook -->|"manual SQL reads"| obs
+notebook -->|"manual SQL reads"| stats
+
+%% =========================
+%% Optional local marimo (WSL fallback)
+%% =========================
+
+LocalMarimo -->|"Postgres :${POSTGRES_PORT:-5432}\n(WX_DB_URL_HOST: localhost)"| db
+LocalMarimo -->|"HTTP :${WX_API_PORT:-8000}\n(WX_API_BASE_URL: localhost)"| api
+
+%% =========================
+%% Styling: long-running vs one-off
+%% =========================
+
+classDef svc fill:#ffffff,stroke:#111827,stroke-width:2px;
+classDef job fill:#ffffff,stroke:#111827,stroke-width:2px,stroke-dasharray: 6 4;
+classDef actor fill:#f9fafb,stroke:#374151,stroke-width:1.5px;
+
+class db,api,notebook svc;
+class migrate,ingest,computestats,diag job;
+class Browser,Terminal,LocalMarimo actor;

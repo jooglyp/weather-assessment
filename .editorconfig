@@ -1,0 +1,53 @@
+# EditorConfig: https://EditorConfig.org
+# Helps maintain consistent coding styles across different editors and IDEs
+
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Python
+[*.py]
+indent_size = 4
+end_of_line = lf
+
+# Shell scripts (critical for WSL2/Docker)
+[*.sh]
+indent_size = 2
+end_of_line = lf
+
+# Docker and Compose files
+[{Dockerfile*,*.dockerfile}]
+indent_size = 2
+end_of_line = lf
+
+[{docker-compose*.yml,docker-compose*.yaml}]
+indent_size = 2
+end_of_line = lf
+
+# YAML, TOML, JSON
+[*.{yml,yaml}]
+indent_size = 2
+end_of_line = lf
+
+[*.{toml,json}]
+indent_size = 2
+end_of_line = lf
+
+# Markdown
+[*.md]
+trim_trailing_whitespace = false
+end_of_line = lf
+
+# Makefiles (tabs required)
+[{Makefile,*.mk}]
+indent_style = tab
+end_of_line = lf
+
+# Windows scripts (CRLF)
+[*.{bat,cmd,ps1}]
+end_of_line = crlf

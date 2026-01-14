@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
@@ -9,11 +10,14 @@ import uvicorn
 from wx_service.db.engine import create_db_engine
 from wx_service.db.session import create_session_factory
 from wx_service.ingest.service import ingest_directory
+from wx_service.diag.db import get_db_identity, mask_db_url
 from wx_service.logging import configure_logging
 from wx_service.settings import Settings, get_settings
 from wx_service.stats.service import compute_yearly_stats
 
 app = typer.Typer(add_completion=False)
+diag_app = typer.Typer(add_completion=False)
+app.add_typer(diag_app, name="diag")
 logger = logging.getLogger(__name__)
 
 
@@ -32,16 +36,39 @@ def ingest(
     db_url: str | None = typer.Option(None, "--db-url"),
     log_level: str | None = typer.Option(None, "--log-level"),
     batch_size: int = typer.Option(5000, "--batch-size", min=1),
+    max_files: int | None = typer.Option(None, "--max-files", min=1),
+    max_rows_per_file: int | None = typer.Option(None, "--max-rows-per-file", min=1),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+    progress_every_rows: int = typer.Option(50_000, "--progress-every-rows", min=1),
+    heartbeat_s: float = typer.Option(15.0, "--heartbeat-s", min=0.0),
 ) -> None:
     s = _settings(db_url, log_level)
     configure_logging(s.log_level)
 
     engine = create_db_engine(s.db_url)
+
+    try:
+        ident = get_db_identity(engine=engine)
+        logger.info(
+            "db_identity",
+            extra={"event": "db_identity", **ident.to_dict(), "db_url": mask_db_url(s.db_url)},
+        )
+    except Exception:
+        logger.exception("db_identity_failed")
+
     factory = create_session_factory(engine)
 
     with factory() as session:
-        ingest_directory(session=session, data_dir=data_dir, batch_size=batch_size)
-        session.commit()
+        ingest_directory(
+            session=session,
+            data_dir=data_dir,
+            batch_size=batch_size,
+            max_files=max_files,
+            max_rows_per_file=max_rows_per_file,
+            dry_run=dry_run,
+            progress_every_rows=progress_every_rows,
+            heartbeat_s=heartbeat_s,
+        )
 
 
 @app.command("compute-stats")
@@ -53,6 +80,16 @@ def compute_stats(
     configure_logging(s.log_level)
 
     engine = create_db_engine(s.db_url)
+
+    try:
+        ident = get_db_identity(engine=engine)
+        logger.info(
+            "db_identity",
+            extra={"event": "db_identity", **ident.to_dict(), "db_url": mask_db_url(s.db_url)},
+        )
+    except Exception:
+        logger.exception("db_identity_failed")
+
     factory = create_session_factory(engine)
 
     with factory() as session:
@@ -71,6 +108,16 @@ def api(
     s = _settings(db_url, log_level)
     configure_logging(s.log_level)
 
+    try:
+        engine = create_db_engine(s.db_url)
+        ident = get_db_identity(engine=engine)
+        logger.info(
+            "db_identity",
+            extra={"event": "db_identity", **ident.to_dict(), "db_url": mask_db_url(s.db_url)},
+        )
+    except Exception:
+        logger.exception("db_identity_failed")
+
     api_host = host or s.api_host
     api_port = port or s.api_port
 
@@ -87,3 +134,23 @@ def api(
         reload=reload,
         log_level=s.log_level.lower(),
     )
+
+
+@diag_app.command("db")
+def diag_db(
+    db_url: str | None = typer.Option(None, "--db-url"),
+    pretty: bool = typer.Option(True, "--pretty/--compact"),
+    show_url: bool = typer.Option(False, "--show-url"),
+) -> None:
+    """Print a JSON payload proving which DB instance is in use."""
+    s = _settings(db_url, None)
+    engine = create_db_engine(s.db_url)
+    ident = get_db_identity(engine=engine)
+
+    payload = ident.to_dict()
+    payload["db_url"] = s.db_url if show_url else mask_db_url(s.db_url)
+
+    if pretty:
+        typer.echo(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        typer.echo(json.dumps(payload, separators=(",", ":"), sort_keys=True))
